@@ -285,8 +285,16 @@ export const domains: Domain[] = [
           },
         ],
         pathParams: [{ name: "id", type: "integer", required: true, description: "The order's ID." }],
+        queryParams: [
+          {
+            name: "customer_email",
+            type: "string",
+            description:
+              "Email address of the customer the request is made on behalf of. Required for a `private` order, which only returns deliverables to a customer who can see it; without it the request responds with a `404`. Optional for a `public` order. See [Visibility](#visibility).",
+          },
+        ],
         returns:
-          "A `deliverables` object. Each deliverable has a `visibility` and a link for every format available; formats that don't exist for the order are left out.",
+          "A `deliverables` object. Each deliverable has a `visibility` and a link for every format available; formats that don't exist for the order are left out. Responds with a `404` if the order doesn't exist or the customer can't see it.",
         responseFields: [
           {
             name: "report",
@@ -325,7 +333,7 @@ export const domains: Domain[] = [
             children: [{ name: "xlsx", type: "string", description: "Link to the metadata as Excel." }, visibilityField],
           },
         ],
-        request: { method: "GET", path: "/orders/2/deliverables" },
+        request: { method: "GET", path: "/orders/2/deliverables", query: { customer_email: "name@domain.com" } },
         response: {
           status: 200,
           body: {

@@ -3,6 +3,10 @@ title: Changelog
 order: 7
 ---
 
+#### 29 October 2026
+
+- `GET /orders/{id}/deliverables` now needs `customer_email` for a `private` order, and responds with a `404` without it.
+
 #### 30 July 2026
 
 - Added `teamspace_uuid` to the order payload.

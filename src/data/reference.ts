@@ -164,8 +164,6 @@ const scoredAd = {
   failure: null,
 };
 
-const newAd = { ...scoredAd, status: "scoring", scored_at: null, signal: null };
-
 const scoreFields: Field[] = [
   { name: "score", type: "integer", description: "Whole number from 1 to 6. 5 to 6 is the top third." },
   {
@@ -175,34 +173,29 @@ const scoreFields: Field[] = [
   },
 ];
 
-const adSubmission: Field[] = [
+const adFields: Field[] = [
   {
     name: "external_id",
     type: "string",
-    required: true,
-    description:
-      "Your own ID for the ad, up to 255 characters, unique within the installation. Sending the same `external_id` again returns the existing ad and starts no new run.",
+    description: "Your own ID for the ad, unique within the installation.",
   },
-  { name: "brand", type: "string", required: true, description: "The brand the ad is for." },
-  { name: "name", type: "string", description: "A name for the ad, shown back unchanged." },
+  { name: "brand", type: "string", description: "The brand the ad is for." },
+  { name: "name", type: "string | null", description: "A name for the ad." },
   {
     name: "video_url",
     type: "string",
-    required: true,
-    description: "A public `https` address of the video, with no credentials in it. Zappi downloads the video from here.",
+    description: "The address of the video that was scored.",
   },
   {
     name: "platform",
     type: "string",
-    required: true,
     description: "The platform the ad runs on.",
     values: ["facebook", "instagram", "tiktok"],
   },
   {
     name: "market",
     type: "string",
-    required: true,
-    description: "ISO 3166-1 alpha-2 code of a market that [List markets](#markets-list) shows.",
+    description: "ISO 3166-1 alpha-2 code of the market the ad was scored for.",
   },
 ];
 
@@ -210,25 +203,23 @@ const brandSignals: Domain = {
   id: "brand-signals",
   label: "Brand signals",
   description:
-    "Send a video ad and get back its Brand Impact score from 1 to 6, and six measure scores, against the norm for its market and platform. Scoring takes a few minutes, so read the result with [Retrieve an ad](#ads-retrieve).",
+    "Read your ads' Brand Impact score from 1 to 6, and six measure scores, against the norm for each ad's market and platform. Every call only reads, so every call is a `GET`.",
   sections: [
     {
       kind: "object",
       id: "ads-object",
       title: "The Ad object",
-      description: "An ad you sent for scoring. It carries `signal` once scored, or `failure` if scoring failed.",
+      description: "An ad and its scores. It carries `signal` once scored, or `failure` if scoring failed.",
       attributes: [
         { name: "id", type: "string", description: "Unique identifier for the ad." },
-        ...adSubmission.map(({ required, ...field }) =>
-          field.name === "name" ? { ...field, type: "string | null" } : field,
-        ),
+        ...adFields,
         {
           name: "status",
           type: "string",
           description: "Where the ad is. It only ever moves forward, and reaches `scored` or `failed` within 30 minutes.",
           values: ["scoring", "scored", "failed"],
         },
-        { name: "created_at", type: "datetime", description: "ISO 8601 timestamp of when the ad was submitted." },
+        { name: "created_at", type: "datetime", description: "ISO 8601 timestamp of when the ad was added." },
         { name: "scored_at", type: "datetime | null", description: "ISO 8601 timestamp of when the ad was scored." },
         {
           name: "signal",
@@ -285,37 +276,6 @@ const brandSignals: Domain = {
     },
     {
       kind: "endpoint",
-      id: "ads-create",
-      title: "Submit an ad",
-      method: "POST",
-      path: "/ads",
-      description: "Sends a video ad for scoring. The ad is checked at once; scoring follows in a few minutes.",
-      scope: "write_ads",
-      rateLimit: PER_MINUTE(5),
-      callouts: [
-        {
-          type: "note",
-          text: "A refused ad gets a `422` with error `1071` (not a public `https` link), `1072` (platform not supported) or `1073` (market not enabled). A refused ad is not stored.",
-        },
-      ],
-      bodyParams: adSubmission,
-      returns: "The new [Ad object](#ads-object) in status `scoring`, with a `202` status.",
-      request: {
-        method: "POST",
-        path: "/ads",
-        body: {
-          external_id: "cx-48213",
-          brand: "Lysol",
-          name: "Spring hero 15s",
-          video_url: "https://cdn.example.com/ads/48213.mp4",
-          platform: "tiktok",
-          market: "US",
-        },
-      },
-      response: { status: 202, body: newAd },
-    },
-    {
-      kind: "endpoint",
       id: "ads-retrieve",
       title: "Retrieve an ad",
       method: "GET",
@@ -340,7 +300,7 @@ const brandSignals: Domain = {
       queryParams: [
         { name: "status", type: "string", description: "Only ads in this status.", values: ["scoring", "scored", "failed"] },
         { name: "external_id", type: "string", description: "Only the ad with this `external_id`." },
-        { name: "created_after", type: "datetime", description: "Only ads submitted after this ISO 8601 time." },
+        { name: "created_after", type: "datetime", description: "Only ads added after this ISO 8601 time." },
         ...pagination,
       ],
       returns: "A page of [Ad objects](#ads-object) and the `next_cursor` for the following page.",

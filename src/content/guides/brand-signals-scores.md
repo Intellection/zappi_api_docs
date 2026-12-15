@@ -23,4 +23,4 @@ A score never changes once given.
 | `weighting` | Reserved for custom weightings |
 
 When a version changes, ads already scored keep their scores.
-New ads use the new version, and [List markets](#brand-signals-markets) shows it.
+New ads use the new version, and [List markets](#markets-list) shows it.

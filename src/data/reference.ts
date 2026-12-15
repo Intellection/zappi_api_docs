@@ -202,7 +202,7 @@ const adSubmission: Field[] = [
     name: "market",
     type: "string",
     required: true,
-    description: "ISO 3166-1 alpha-2 code of a market that [List markets](#brand-signals-markets) shows.",
+    description: "ISO 3166-1 alpha-2 code of a market that [List markets](#markets-list) shows.",
   },
 ];
 
@@ -219,7 +219,9 @@ const brandSignals: Domain = {
       description: "An ad you sent for scoring. It carries `signal` once scored, or `failure` if scoring failed.",
       attributes: [
         { name: "id", type: "string", description: "Unique identifier for the ad." },
-        ...adSubmission.map(({ required, ...field }) => field),
+        ...adSubmission.map(({ required, ...field }) =>
+          field.name === "name" ? { ...field, type: "string | null" } : field,
+        ),
         {
           name: "status",
           type: "string",
@@ -242,8 +244,15 @@ const brandSignals: Domain = {
             {
               name: "measures",
               type: "object",
-              description:
-                "All six measures: `emotional_resonance`, `brand_connection`, `persuasion`, `ad_distinctiveness`, `strength_of_emotion` and `brand_difference`. Each has a `score` and a `percentile`.",
+              description: "All six measures, each with a `score` and a `percentile`.",
+              children: [
+                "emotional_resonance",
+                "brand_connection",
+                "persuasion",
+                "ad_distinctiveness",
+                "strength_of_emotion",
+                "brand_difference",
+              ].map((name) => ({ name, type: "object", description: "", children: scoreFields })),
             },
             {
               name: "versions",
@@ -260,8 +269,16 @@ const brandSignals: Domain = {
         {
           name: "failure",
           type: "object | null",
-          description: "`code` and `message` when `status` is `failed`.",
-          values: ["video_unavailable", "timed_out", "scoring_failed"],
+          description: "Why scoring failed, when `status` is `failed`.",
+          children: [
+            {
+              name: "code",
+              type: "string",
+              description: "What went wrong.",
+              values: ["video_unavailable", "timed_out", "scoring_failed"],
+            },
+            { name: "message", type: "string", description: "The same, in words." },
+          ],
         },
       ],
       example: scoredAd,
@@ -274,7 +291,7 @@ const brandSignals: Domain = {
       path: "/ads",
       description: "Sends a video ad for scoring. The ad is checked at once; scoring follows in a few minutes.",
       scope: "write_ads",
-      rateLimit: PER_MINUTE(60),
+      rateLimit: PER_MINUTE(5),
       callouts: [
         {
           type: "note",
@@ -332,7 +349,7 @@ const brandSignals: Domain = {
     },
     {
       kind: "endpoint",
-      id: "brand-signals-markets",
+      id: "markets-list",
       title: "List markets",
       method: "GET",
       path: "/markets",
@@ -348,7 +365,7 @@ const brandSignals: Domain = {
           children: [
             { name: "code", type: "string", description: "ISO 3166-1 alpha-2 code, to send as `market`." },
             { name: "name", type: "string", description: "The country's name." },
-            { name: "platforms", type: "array", description: "The platforms that can be scored there." },
+            { name: "platforms", type: "string[]", description: "The platforms that can be scored there." },
           ],
         },
         { name: "versions", type: "object", description: "The versions new ads are scored with." },

@@ -134,6 +134,238 @@ const visibilityField: Field = {
   description: "Who can see this deliverable. See [Visibility](#visibility).",
 };
 
+const score = (value: number, percentile: number) => ({ score: value, percentile });
+
+const versions = { model: "v2", norm: "2026-09-23", weighting: "standard" };
+
+const scoredAd = {
+  id: "7c1e9a52-3f0b-4d8e-9a61-2b5f0c4e8d17",
+  external_id: "cx-48213",
+  brand: "Lysol",
+  name: "Spring hero 15s",
+  video_url: "https://cdn.example.com/ads/48213.mp4",
+  platform: "tiktok",
+  market: "US",
+  status: "scored",
+  created_at: "2026-12-15T09:12:44Z",
+  scored_at: "2026-12-15T09:16:02Z",
+  signal: {
+    brand_impact: score(5, 81.4),
+    measures: {
+      emotional_resonance: score(5, 77.9),
+      brand_connection: score(6, 88.2),
+      persuasion: score(4, 61.0),
+      ad_distinctiveness: score(5, 70.3),
+      strength_of_emotion: score(3, 44.6),
+      brand_difference: score(2, 30.1),
+    },
+    versions,
+  },
+  failure: null,
+};
+
+const newAd = { ...scoredAd, status: "scoring", scored_at: null, signal: null };
+
+const scoreFields: Field[] = [
+  { name: "score", type: "integer", description: "Whole number from 1 to 6. 5 to 6 is the top third." },
+  {
+    name: "percentile",
+    type: "number",
+    description: "0 to 100 against the norm for the ad's market and platform, to one decimal place.",
+  },
+];
+
+const adSubmission: Field[] = [
+  {
+    name: "external_id",
+    type: "string",
+    required: true,
+    description:
+      "Your own ID for the ad, up to 255 characters, unique within the installation. Sending the same `external_id` again returns the existing ad and starts no new run.",
+  },
+  { name: "brand", type: "string", required: true, description: "The brand the ad is for." },
+  { name: "name", type: "string", description: "A name for the ad, shown back unchanged." },
+  {
+    name: "video_url",
+    type: "string",
+    required: true,
+    description: "A public `https` address of the video, with no credentials in it. Zappi downloads the video from here.",
+  },
+  {
+    name: "platform",
+    type: "string",
+    required: true,
+    description: "The platform the ad runs on.",
+    values: ["facebook", "instagram", "tiktok"],
+  },
+  {
+    name: "market",
+    type: "string",
+    required: true,
+    description: "ISO 3166-1 alpha-2 code of a market that [List markets](#brand-signals-markets) shows.",
+  },
+];
+
+const brandSignals: Domain = {
+  id: "brand-signals",
+  label: "Brand signals",
+  description:
+    "Send a video ad and get back its Brand Impact score from 1 to 6, and six measure scores, against the norm for its market and platform. Scoring takes a few minutes, so read the result with [Retrieve an ad](#ads-retrieve).",
+  sections: [
+    {
+      kind: "object",
+      id: "ads-object",
+      title: "The Ad object",
+      description: "An ad you sent for scoring. It carries `signal` once scored, or `failure` if scoring failed.",
+      attributes: [
+        { name: "id", type: "string", description: "Unique identifier for the ad." },
+        ...adSubmission.map(({ required, ...field }) => field),
+        {
+          name: "status",
+          type: "string",
+          description: "Where the ad is. It only ever moves forward, and reaches `scored` or `failed` within 30 minutes.",
+          values: ["scoring", "scored", "failed"],
+        },
+        { name: "created_at", type: "datetime", description: "ISO 8601 timestamp of when the ad was submitted." },
+        { name: "scored_at", type: "datetime | null", description: "ISO 8601 timestamp of when the ad was scored." },
+        {
+          name: "signal",
+          type: "object | null",
+          description: "The scores, once `status` is `scored`. A score never changes once given.",
+          children: [
+            {
+              name: "brand_impact",
+              type: "object",
+              description: "Brand Impact Signal: the weighted summary of the measures.",
+              children: scoreFields,
+            },
+            {
+              name: "measures",
+              type: "object",
+              description:
+                "All six measures: `emotional_resonance`, `brand_connection`, `persuasion`, `ad_distinctiveness`, `strength_of_emotion` and `brand_difference`. Each has a `score` and a `percentile`.",
+            },
+            {
+              name: "versions",
+              type: "object",
+              description: "What produced the scores. See [Scores and versions](#brand-signals-scores).",
+              children: [
+                { name: "model", type: "string", description: "The Amp AI model generation." },
+                { name: "norm", type: "string", description: "The norm the ad was scored against." },
+                { name: "weighting", type: "string", description: "How the measures make up Brand Impact." },
+              ],
+            },
+          ],
+        },
+        {
+          name: "failure",
+          type: "object | null",
+          description: "`code` and `message` when `status` is `failed`.",
+          values: ["video_unavailable", "timed_out", "scoring_failed"],
+        },
+      ],
+      example: scoredAd,
+    },
+    {
+      kind: "endpoint",
+      id: "ads-create",
+      title: "Submit an ad",
+      method: "POST",
+      path: "/ads",
+      description: "Sends a video ad for scoring. The ad is checked at once; scoring follows in a few minutes.",
+      scope: "write_ads",
+      rateLimit: PER_MINUTE(60),
+      callouts: [
+        {
+          type: "note",
+          text: "A refused ad gets a `422` with error `1071` (not a public `https` link), `1072` (platform not supported) or `1073` (market not enabled). A refused ad is not stored.",
+        },
+      ],
+      bodyParams: adSubmission,
+      returns: "The new [Ad object](#ads-object) in status `scoring`, with a `202` status.",
+      request: {
+        method: "POST",
+        path: "/ads",
+        body: {
+          external_id: "cx-48213",
+          brand: "Lysol",
+          name: "Spring hero 15s",
+          video_url: "https://cdn.example.com/ads/48213.mp4",
+          platform: "tiktok",
+          market: "US",
+        },
+      },
+      response: { status: 202, body: newAd },
+    },
+    {
+      kind: "endpoint",
+      id: "ads-retrieve",
+      title: "Retrieve an ad",
+      method: "GET",
+      path: "/ads/{id}",
+      description: "Returns one ad and, once scored, its signal. Poll no more than once a minute per ad.",
+      scope: "read_ads",
+      rateLimit: PER_MINUTE(120),
+      pathParams: [{ name: "id", type: "string", required: true, description: "The ad's ID." }],
+      returns: "An [Ad object](#ads-object).",
+      request: { method: "GET", path: `/ads/${scoredAd.id}` },
+      response: { status: 200, body: scoredAd },
+    },
+    {
+      kind: "endpoint",
+      id: "ads-list",
+      title: "List ads",
+      method: "GET",
+      path: "/ads",
+      description: "Returns the installation's ads, newest first.",
+      scope: "read_ads",
+      rateLimit: PER_MINUTE(120),
+      queryParams: [
+        { name: "status", type: "string", description: "Only ads in this status.", values: ["scoring", "scored", "failed"] },
+        { name: "external_id", type: "string", description: "Only the ad with this `external_id`." },
+        { name: "created_after", type: "datetime", description: "Only ads submitted after this ISO 8601 time." },
+        ...pagination,
+      ],
+      returns: "A page of [Ad objects](#ads-object) and the `next_cursor` for the following page.",
+      request: { method: "GET", path: "/ads", query: { status: "scored" } },
+      response: { status: 200, body: { ads: [scoredAd], next_cursor: null } },
+    },
+    {
+      kind: "endpoint",
+      id: "brand-signals-markets",
+      title: "List markets",
+      method: "GET",
+      path: "/markets",
+      description: "Returns the markets and platforms that can be scored now, and the versions new ads are scored with.",
+      scope: "read_markets",
+      rateLimit: PER_MINUTE(120),
+      returns: "The `markets` and the current `versions`.",
+      responseFields: [
+        {
+          name: "markets",
+          type: "array",
+          description: "Each market that can be scored.",
+          children: [
+            { name: "code", type: "string", description: "ISO 3166-1 alpha-2 code, to send as `market`." },
+            { name: "name", type: "string", description: "The country's name." },
+            { name: "platforms", type: "array", description: "The platforms that can be scored there." },
+          ],
+        },
+        { name: "versions", type: "object", description: "The versions new ads are scored with." },
+      ],
+      request: { method: "GET", path: "/markets" },
+      response: {
+        status: 200,
+        body: {
+          markets: [{ code: "US", name: "United States", platforms: ["facebook", "instagram", "tiktok"] }],
+          versions,
+        },
+      },
+    },
+    { kind: "guide", id: "brand-signals-scores" },
+  ],
+};
+
 export const domains: Domain[] = [
   {
     id: "access-tokens",
@@ -552,5 +784,6 @@ export const domains: Domain[] = [
       { kind: "guide", id: "webhook-security" },
     ],
   },
+  // Hidden until launch: built only when PUBLIC_BRAND_SIGNALS is "true".
+  ...(import.meta.env.PUBLIC_BRAND_SIGNALS === "true" ? [brandSignals] : []),
 ];
-

@@ -134,6 +134,215 @@ const visibilityField: Field = {
   description: "Who can see this deliverable. See [Visibility](#visibility).",
 };
 
+const score = (value: number, percentile: number) => ({ score: value, percentile });
+
+const versions = { model: "v2", norm: "2026-09-23", weighting: "standard" };
+
+const scoredAd = {
+  id: "7c1e9a52-3f0b-4d8e-9a61-2b5f0c4e8d17",
+  external_id: "cx-48213",
+  brand: "Lysol",
+  name: "Spring hero 15s",
+  video_url: "https://cdn.example.com/ads/48213.mp4",
+  platform: "tiktok",
+  market: "US",
+  status: "scored",
+  created_at: "2026-12-15T09:12:44Z",
+  scored_at: "2026-12-15T09:16:02Z",
+  signal: {
+    brand_impact: score(5, 81.4),
+    measures: {
+      emotional_resonance: score(5, 77.9),
+      brand_connection: score(6, 88.2),
+      persuasion: score(4, 61.0),
+      ad_distinctiveness: score(5, 70.3),
+      strength_of_emotion: score(3, 44.6),
+      brand_difference: score(2, 30.1),
+    },
+    versions,
+  },
+  failure: null,
+};
+
+const scoreFields: Field[] = [
+  { name: "score", type: "integer", description: "Whole number from 1 to 6. 5 to 6 is the top third." },
+  {
+    name: "percentile",
+    type: "number",
+    description: "0 to 100 against the norm for the ad's market and platform, to one decimal place.",
+  },
+];
+
+const adFields: Field[] = [
+  {
+    name: "external_id",
+    type: "string",
+    description: "Your own ID for the ad, unique within the installation.",
+  },
+  { name: "brand", type: "string", description: "The brand the ad is for." },
+  { name: "name", type: "string | null", description: "A name for the ad." },
+  {
+    name: "video_url",
+    type: "string",
+    description: "The address of the video that was scored.",
+  },
+  {
+    name: "platform",
+    type: "string",
+    description: "The platform the ad runs on.",
+    values: ["facebook", "instagram", "tiktok"],
+  },
+  {
+    name: "market",
+    type: "string",
+    description: "ISO 3166-1 alpha-2 code of the market the ad was scored for.",
+  },
+];
+
+const brandSignals: Domain = {
+  id: "brand-signals",
+  label: "Brand signals",
+  description:
+    "Read your ads' Brand Impact score from 1 to 6, and six measure scores, against the norm for each ad's market and platform. Every call only reads, so every call is a `GET`.",
+  sections: [
+    {
+      kind: "object",
+      id: "ads-object",
+      title: "The Ad object",
+      description: "An ad and its scores. It carries `signal` once scored, or `failure` if scoring failed.",
+      attributes: [
+        { name: "id", type: "string", description: "Unique identifier for the ad." },
+        ...adFields,
+        {
+          name: "status",
+          type: "string",
+          description: "Where the ad is. It only ever moves forward, and reaches `scored` or `failed` within 30 minutes.",
+          values: ["scoring", "scored", "failed"],
+        },
+        { name: "created_at", type: "datetime", description: "ISO 8601 timestamp of when the ad was added." },
+        { name: "scored_at", type: "datetime | null", description: "ISO 8601 timestamp of when the ad was scored." },
+        {
+          name: "signal",
+          type: "object | null",
+          description: "The scores, once `status` is `scored`. A score never changes once given.",
+          children: [
+            {
+              name: "brand_impact",
+              type: "object",
+              description: "Brand Impact Signal: the weighted summary of the measures.",
+              children: scoreFields,
+            },
+            {
+              name: "measures",
+              type: "object",
+              description: "All six measures, each with a `score` and a `percentile`.",
+              children: [
+                "emotional_resonance",
+                "brand_connection",
+                "persuasion",
+                "ad_distinctiveness",
+                "strength_of_emotion",
+                "brand_difference",
+              ].map((name) => ({ name, type: "object", description: "", children: scoreFields })),
+            },
+            {
+              name: "versions",
+              type: "object",
+              description: "What produced the scores. See [Scores and versions](#brand-signals-scores).",
+              children: [
+                { name: "model", type: "string", description: "The Amp AI model generation." },
+                { name: "norm", type: "string", description: "The norm the ad was scored against." },
+                { name: "weighting", type: "string", description: "How the measures make up Brand Impact." },
+              ],
+            },
+          ],
+        },
+        {
+          name: "failure",
+          type: "object | null",
+          description: "Why scoring failed, when `status` is `failed`.",
+          children: [
+            {
+              name: "code",
+              type: "string",
+              description: "What went wrong.",
+              values: ["video_unavailable", "timed_out", "scoring_failed"],
+            },
+            { name: "message", type: "string", description: "The same, in words." },
+          ],
+        },
+      ],
+      example: scoredAd,
+    },
+    {
+      kind: "endpoint",
+      id: "ads-retrieve",
+      title: "Retrieve an ad",
+      method: "GET",
+      path: "/ads/{id}",
+      description: "Returns one ad and, once scored, its signal. Poll no more than once a minute per ad.",
+      scope: "read_ads",
+      rateLimit: PER_MINUTE(120),
+      pathParams: [{ name: "id", type: "string", required: true, description: "The ad's ID." }],
+      returns: "An [Ad object](#ads-object).",
+      request: { method: "GET", path: `/ads/${scoredAd.id}` },
+      response: { status: 200, body: scoredAd },
+    },
+    {
+      kind: "endpoint",
+      id: "ads-list",
+      title: "List ads",
+      method: "GET",
+      path: "/ads",
+      description: "Returns the installation's ads, newest first.",
+      scope: "read_ads",
+      rateLimit: PER_MINUTE(120),
+      queryParams: [
+        { name: "status", type: "string", description: "Only ads in this status.", values: ["scoring", "scored", "failed"] },
+        { name: "external_id", type: "string", description: "Only the ad with this `external_id`." },
+        { name: "created_after", type: "datetime", description: "Only ads added after this ISO 8601 time." },
+        ...pagination,
+      ],
+      returns: "A page of [Ad objects](#ads-object) and the `next_cursor` for the following page.",
+      request: { method: "GET", path: "/ads", query: { status: "scored" } },
+      response: { status: 200, body: { ads: [scoredAd], next_cursor: null } },
+    },
+    {
+      kind: "endpoint",
+      id: "markets-list",
+      title: "List markets",
+      method: "GET",
+      path: "/markets",
+      description: "Returns the markets and platforms that can be scored now, and the versions new ads are scored with.",
+      scope: "read_markets",
+      rateLimit: PER_MINUTE(120),
+      returns: "The `markets` and the current `versions`.",
+      responseFields: [
+        {
+          name: "markets",
+          type: "array",
+          description: "Each market that can be scored.",
+          children: [
+            { name: "code", type: "string", description: "ISO 3166-1 alpha-2 code, to send as `market`." },
+            { name: "name", type: "string", description: "The country's name." },
+            { name: "platforms", type: "string[]", description: "The platforms that can be scored there." },
+          ],
+        },
+        { name: "versions", type: "object", description: "The versions new ads are scored with." },
+      ],
+      request: { method: "GET", path: "/markets" },
+      response: {
+        status: 200,
+        body: {
+          markets: [{ code: "US", name: "United States", platforms: ["facebook", "instagram", "tiktok"] }],
+          versions,
+        },
+      },
+    },
+    { kind: "guide", id: "brand-signals-scores" },
+  ],
+};
+
 export const domains: Domain[] = [
   {
     id: "access-tokens",
@@ -552,5 +761,6 @@ export const domains: Domain[] = [
       { kind: "guide", id: "webhook-security" },
     ],
   },
+  // Hidden until launch: built only when PUBLIC_BRAND_SIGNALS is "true".
+  ...(import.meta.env.PUBLIC_BRAND_SIGNALS === "true" ? [brandSignals] : []),
 ];
-

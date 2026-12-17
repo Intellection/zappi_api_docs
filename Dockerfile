@@ -12,6 +12,9 @@ RUN npm ci
 # Copy the rest of the app
 ADD . ${CODE_PATH}
 
+# Set to "true" to build the Brand signals section, hidden until launch
+ARG PUBLIC_BRAND_SIGNALS=false
+
 # Generate the static site and its search index
 RUN npm run build
 

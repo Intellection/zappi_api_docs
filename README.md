@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-The dev server runs at <http://localhost:4321>. Search only works in a full build, because the index is generated afterwards:
+The dev server runs at <http://localhost:4321>. The Brand signals section is hidden until launch; run `PUBLIC_BRAND_SIGNALS=true npm run dev` to see it. Search only works in a full build, because the index is generated afterwards:
 
 ```bash
 npm run build
